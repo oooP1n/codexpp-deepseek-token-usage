@@ -99,6 +99,12 @@ node dstu-helper.mjs
 - **两个 `.vbs` 都是纯 ASCII。** WSH 按 ANSI 读 `.vbs`，中文注释会把字符串的收尾引号
   "吃掉"（报"未结束的字符串常量"，而且每次运行都弹框），所以这两个文件里不写非 ASCII
   字符，日志也一律英文（写在 `ensure-helper.log`，超过 100 KB 自动重来）。
+- **按「有没有人在看」分档**：助手每轮先问一句面板在不在、可不可见，然后选节奏 ——
+  `live`（面板在看：15 秒一轮，推余额、补用量）、`idle`（面板没在看：60 秒一轮，
+  不必要的工作都省掉）、`missing`（面板整个不在，例如 Codex 没开调试端口：60 秒重试一次，
+  **不退出**，同时照常每 5 分钟读余额、写 `balance.log`）。不退出是有意的：看门狗会一直
+  把退出的助手拉起来，那样会变成每几分钟一次的进程重启；现在它安静地待着，等面板回来
+  自己接上。节奏可以用 `DSTU_IDLE_POLL_MS` / `DSTU_MISSING_PAGE_POLL_MS` 调。
 - macOS 那边是 LaunchAgent + `KeepAlive`（进程死了系统会自己拉起来），逻辑等价，不用
   额外配置。
 
@@ -149,6 +155,8 @@ node dstu-helper.mjs
 | `DSTU_BALANCE_LOG_EXTRA` | 空 | 额外要回读的余额日志路径（多个用系统路径分隔符隔开） |
 | `DSTU_BALANCE_LOG_INTERVAL_MS` | `900000` | 回填余额日志的间隔（15 分钟） |
 | `DSTU_BALANCE_LOG_LIMIT` | `1500` | 启动时最多回填多少条（防止日志特别长时卡顿） |
+| `DSTU_IDLE_POLL_MS` | `60000` | 面板没在看时的轮询间隔 |
+| `DSTU_MISSING_PAGE_POLL_MS` | `60000` | 面板完全不在时的重试间隔 |
 | `DSTU_KEY_STORE` | Windows `%LOCALAPPDATA%\Codex++\deepseek-balance.key`；macOS `~/Library/Application Support/Codex++/deepseek-balance.key`（实际读钥匙串） | 加密保存 Key 的位置 |
 | `DSTU_POLL_MS` | `15000` | 心跳间隔 |
 | `DSTU_BALANCE_INTERVAL_MS` | `300000` | 自动读余额的间隔 |

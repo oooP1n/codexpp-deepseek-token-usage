@@ -64,7 +64,15 @@ const keyStorePath =
       ));
 const balanceIntervalMs =
   Number(process.env.DSTU_BALANCE_INTERVAL_MS || 5 * 60 * 1000);
+/*
+ * 面板在看的时候用快节奏（pollMs），没在看（收起 / 窗口切后台）用慢节奏（idlePollMs）；
+ * 面板整个不在（Codex 没开调试端口）就只做最低限度的活儿：低频重试 + 照常记余额流水。
+ */
 const pollMs = Number(process.env.DSTU_POLL_MS || 15000);
+const idlePollMs = Number(process.env.DSTU_IDLE_POLL_MS || 60 * 1000);
+const missingPagePollMs = Number(
+  process.env.DSTU_MISSING_PAGE_POLL_MS || 60 * 1000
+);
 const importIntervalMs = Number(
   process.env.DSTU_IMPORT_INTERVAL_MS || 5 * 60 * 1000
 );
@@ -81,7 +89,6 @@ const importOverlapMs = Number(
 );
 const WAIT_AUTH_NOTE =
   '余额来源还没就绪：在 Codex 里发一条消息，或在面板「说明」里填一次 API Key';
-const PAGE_GRACE = Math.max(4, Math.round(300000 / pollMs));
 /* 默认只往控制台打印；设了 DSTU_LOG 才落盘。日志里没有密钥，也没有请求正文。 */
 const logPath = process.env.DSTU_LOG || '';
 const LOG_MAX_BYTES = 200 * 1024;
@@ -486,35 +493,65 @@ async function pushBalance(force, preference) {
   };
 }
 
-let missingPageChecks = 0;
 let lastPushAt = 0;
 let lastImportAt = Date.now();
 let lastLogImportAt = Date.now();
 /* 记住上一次成功用的是哪条路：心跳也要带上，面板刷新/注入后不用等下一次推送。 */
 let lastSourceUsed = '';
+/* 面板状态只在变化时记一行，别每次轮询都刷日志。 */
+let pageMode = '';
+function notePageMode(mode, message) {
+  if (pageMode === mode) return;
+  pageMode = mode;
+  logLine(`mode: ${message}`);
+}
 
 if (!jsonlPath) {
   logLine('usage import: no usage log configured (set DSTU_USAGE_LOG to import one)');
 } else {
-  const firstImport = await importUsage({ waitMs: 300000, bootstrap: true });
+  const firstImport = await importUsage({ waitMs: 20000, bootstrap: true });
   if (firstImport === null) logLine('usage import: panel never became reachable');
 }
 /* 本机余额流水先补一次：面板被清过、或助手停过几天时，这能把缺口填回来。 */
-const firstLogImport = await importBalanceLog({ bootstrap: true, waitMs: 60000 });
+const firstLogImport = await importBalanceLog({ bootstrap: true, waitMs: 20000 });
 if (firstLogImport === null) logLine('balance log: panel never became reachable');
 
 for (;;) {
   const sync = await readPanelSync();
   if (!sync) {
-    missingPageChecks += 1;
-    if (missingPageChecks >= PAGE_GRACE) {
-        logLine('panel gone, balance feeder exiting');
-      process.exit(0);
+    /*
+     * 面板整个不在（Codex 没开调试端口 / 没用 Codex++ 注入）：不退出、不空转。
+     * 低频重试，同时照常读余额、写本机流水 —— 统计脚本读的就是这份流水。
+     */
+    notePageMode(
+      'missing',
+      'panel not reachable - low frequency' +
+        ` (retry every ${Math.round(missingPagePollMs / 1000)}s,` +
+        ` balance every ${Math.round(balanceIntervalMs / 60000)}min,` +
+        ' still writing balance.log)'
+    );
+    if (Date.now() - lastPushAt >= balanceIntervalMs) {
+      const balance = await readBalance('auto', false);
+      if (Number.isFinite(balance?.value)) {
+        appendBalanceLog(balance.value);
+        lastPushAt = Date.now();
+        lastSourceUsed = balance.source || '';
+      } else {
+        logLine(`balance: ${balance?.error || 'unavailable'}`);
+      }
     }
-    await sleep(pollMs);
+    await sleep(missingPagePollMs);
     continue;
   }
-  missingPageChecks = 0;
+
+  /* 面板开着但窗口在后台（或面板收起）时，按慢节奏走。 */
+  const panelVisible = sync.visible !== false;
+  notePageMode(
+    panelVisible ? 'live' : 'idle',
+    panelVisible
+      ? 'panel visible - live frequency'
+      : `panel not visible - low frequency (poll every ${Math.round(idlePollMs / 1000)}s)`
+  );
 
   /* 定期把用量日志里的新记录补进面板，数字不会因为抓漏而偏小。 */
   if (jsonlPath && Date.now() - lastImportAt >= importIntervalMs) {
@@ -594,5 +631,5 @@ for (;;) {
     if (!at) logLine('panel stopped answering, will retry');
   }
 
-  await sleep(pollMs);
+  await sleep(panelVisible ? pollMs : idlePollMs);
 }
