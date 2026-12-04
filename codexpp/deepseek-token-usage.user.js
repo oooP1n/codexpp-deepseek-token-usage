@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek Token Usage
 // @namespace    codex-plus-plus
-// @version      1.19.17
+// @version      1.19.19
 // @description  DeepSeek API Token 用量与费用统计面板，按官方费率计算，只在 Codex 运行时工作。
 // @match        app://-/*
 // @run-at       document-start
@@ -10,9 +10,10 @@
 (() => {
   "use strict";
 
-  const VERSION = "1.19.17";
+  const VERSION = "1.19.19";
   const PANEL_API = "__deepseekUsagePanel";
   const STORAGE_KEY = "__deepseekUsagePanelV1";
+  const MAGPIE_BALANCE_BACKEND_ID = "user:deepseek-magpie-balance-proxy";
 const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
   const PANEL_ID = "deepseek-usage-panel";
   const STYLE_ID = "deepseek-usage-panel-style";
@@ -52,6 +53,7 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
   const BALANCE_BRIDGE_FN = "__codexSessionDeleteBridge";
   const BALANCE_BRIDGE_PATH = "/llm-proxy";
   const BALANCE_ENDPOINT = "https://api.deepseek.com/user/balance";
+  const MAGPIE_QUOTAS_PATH = "/v1/magpie/quotas";
   const BALANCE_QUERY_TIMEOUT_MS = 20000;
   /*
    * Codex++ 的网络桥目前只放行 POST，而 DeepSeek 余额接口只认 GET，面板直连
@@ -212,6 +214,7 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
    * 才准动面板，另一份发现名字被抢走后就安静退休。
    */
   const instance = { api: null, retired: false, bindTag: {} };
+  let visibilityHandler = null;
 
   function ownsPanel() {
     if (instance.retired) return false;
@@ -229,6 +232,10 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
       /* 退不掉也不影响，下面的守卫已经不会再动面板。 */
     }
     state.observer = null;
+    if (visibilityHandler) {
+      document.removeEventListener("visibilitychange", visibilityHandler);
+      visibilityHandler = null;
+    }
     /* 退休以后不许再往 localStorage 写：否则会把接班那份的状态盖回旧的。 */
     if (state.saveTimer) {
       window.clearTimeout(state.saveTimer);
@@ -712,6 +719,102 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
     if (source === "auth") return "Codex auth.json";
     if (source === "store") return "本机保存的 Key";
     return "";
+  }
+
+  function parseMagpieBalanceNumber(value) {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return { value, currency: "" };
+    }
+    const text = String(value ?? "").trim();
+    if (!text) return null;
+    const match = /^\D*?([+-]?\d+(?:\.\d+)?)(?:\s*([^\d\s]+))?\s*$/.exec(text);
+    if (!match) return null;
+    const number = Number(match[1]);
+    if (!Number.isFinite(number)) return null;
+    const rawCurrency = String(match[2] || "").toUpperCase();
+    const currency =
+      rawCurrency === "$" || rawCurrency === "USD"
+        ? "USD"
+        : rawCurrency
+          ? "CNY"
+          : "";
+    return { value: number, currency };
+  }
+
+  function findMagpieDeepSeekQuota(payload) {
+    const items = Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(payload)
+        ? payload
+        : [];
+    return items.find((item) => item?.provider === "deepseek") || null;
+  }
+
+  async function fetchMagpieDeepSeekBalance() {
+    const bridge = window.__codexSessionDeleteBridge;
+    if (typeof bridge !== "function") {
+      return { ok: false, reason: "Codex++ 桥不可用" };
+    }
+    const response = await bridge("/extensions/backend/call", {
+      key: MAGPIE_BALANCE_BACKEND_ID,
+      method: "balance",
+      params: {},
+    });
+    if (response?.status !== "ok") {
+      return { ok: false, reason: response?.message || "余额代理调用失败" };
+    }
+    const result = response.result;
+    const parsed = parseMagpieBalanceNumber(result?.value);
+    if (!parsed) return { ok: false, reason: result?.value || "Magpie 没返回余额" };
+    return {
+      ok: true,
+      value: parsed.value,
+      currency: parsed.currency || "CNY",
+      readAt: result.readAt || "",
+    };
+  }
+
+  async function queryMagpieBalance({ silent = false } = {}) {
+    state.settings.balanceQueryBusy = true;
+    state.settings.balanceQueryNote = "";
+    state.settings.balanceQueryAt = Date.now();
+    render();
+    try {
+      const result = await fetchMagpieDeepSeekBalance();
+      if (result.ok) {
+        state.settings.balanceQueryOk = true;
+        state.settings.balanceQuerySource = "magpie";
+        state.settings.balanceQueryNote = "刚刚更新（Magpie）";
+        setBalanceStatus(
+          `余额已更新：${formatBalance(result.value, result.currency)}`,
+          "ok"
+        );
+        recordBalance(result.value, {
+          source: "api",
+          currency: result.currency,
+        });
+      } else {
+        state.settings.balanceQueryOk = false;
+        state.settings.balanceQueryNote = `Magpie 余额查询失败：${result.reason || "未知原因"}`;
+        if (!silent) {
+          setBalanceStatus(state.settings.balanceQueryNote, "warn");
+        }
+      }
+      scheduleSave();
+      render();
+      return result;
+    } catch (error) {
+      state.settings.balanceQueryOk = false;
+      state.settings.balanceQueryNote = `Magpie 余额查询失败：${String(
+        (error && error.message) || error
+      ).slice(0, 120)}`;
+      scheduleSave();
+      render();
+      return { ok: false, reason: state.settings.balanceQueryNote };
+    } finally {
+      state.settings.balanceQueryBusy = false;
+      render();
+    }
   }
 
   /* ------------------ 面板自己查余额：Key 来源和宿主桥 ------------------ */
@@ -1542,6 +1645,16 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
     if (BRIDGE_BALANCE_QUERY_ENABLED && state.settings.balanceQueryBusy) {
       return "正在查询余额…";
     }
+    if (state.settings.balanceQueryBusy) return "正在查询 Magpie 余额…";
+    if (state.settings.balanceQuerySource === "magpie") {
+      const at = Number(state.settings.balanceQueryAt) || 0;
+      if (state.settings.balanceQueryOk === true) {
+        return at
+          ? `Magpie · ${formatAgo(Date.now() - at)}更新`
+          : "Magpie · 已更新";
+      }
+      if (state.settings.balanceQueryOk === false && note) return note;
+    }
     const note = String(state.settings.balanceQueryNote || "").trim();
     const at = Number(state.settings.balanceQueryAt) || 0;
     if (BRIDGE_BALANCE_QUERY_ENABLED && state.settings.balanceQueryOk === true) {
@@ -1605,7 +1718,9 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
       return false;
     }
     if (!BRIDGE_BALANCE_QUERY_ENABLED) {
-      return requestHelperBalanceRefresh({ silent });
+      queryMagpieBalance({ silent });
+      render();
+      return true;
     }
     state.settings.balanceRequestAt = Date.now();
     scheduleSave();
@@ -1626,16 +1741,12 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
    * 隔 BALANCE_QUERY_MIN_GAP_MS，页面在后台时不查，避免无意义请求。
    */
   function scheduleBalanceAutoQuery() {
-    /* 桥能查之前不需要这个定时器：本机助手自己会定时推余额。 */
-    if (!BRIDGE_BALANCE_QUERY_ENABLED) return;
     if (balanceQueryTimer) return;
     balanceQueryTimer = window.setInterval(() => {
       if (!balanceEnabled() || document.hidden) return;
-      if (!balanceKeyInfo().key) return;
-      if (balanceSyncAge() < BALANCE_HELPER_TIMEOUT_MS) return;
       const last = Number(state.settings.balanceQueryAt) || 0;
       if (Date.now() - last < BALANCE_QUERY_MIN_GAP_MS) return;
-      queryBalanceNow({ silent: true });
+      queryMagpieBalance({ silent: true });
     }, BALANCE_QUERY_AUTO_MS);
   }
 
@@ -1645,15 +1756,9 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
    */
   function refreshBalanceOnOpen() {
     if (!balanceEnabled()) return;
-    if (!BRIDGE_BALANCE_QUERY_ENABLED) return;
-    if (!balanceBridgeReady()) return;
     const last = Number(state.settings.balanceQueryAt) || 0;
-    if (balanceKeyInfo().key) {
-      if (Date.now() - last < BALANCE_QUERY_MIN_GAP_MS) return;
-      queryBalanceNow({ silent: true });
-      return;
-    }
-    useCodexConfigKey({ silent: true });
+    if (Date.now() - last < BALANCE_QUERY_MIN_GAP_MS) return;
+    queryMagpieBalance({ silent: true });
   }
 
   function balanceSyncReport() {
@@ -2299,32 +2404,6 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
               <span class="dsu-balance-sync-label">余额同步</span>
               <strong data-field="balanceSyncHint">检测中…</strong>
             </p>
-            <section class="dsu-balance-group">
-              <h4 class="dsu-balance-group-title">本机助手（可选）</h4>
-              <p class="dsu-balance-sync">
-                <span class="dsu-balance-sync-label">助手状态</span>
-                <strong data-field="balanceHelperState">检测中…</strong>
-              </p>
-              <div class="dsu-balance-key-actions">
-                <button type="button" class="dsu-text-button" data-action="helper-run">一键安装（交给 Codex）</button>
-                <button type="button" class="dsu-text-button" data-action="helper-install">复制安装命令</button>
-                <button type="button" class="dsu-text-button" data-action="helper-uninstall-run">让 Codex 卸载</button>
-                <button type="button" class="dsu-text-button" data-action="helper-uninstall">复制卸载命令</button>
-                <label class="dsu-inline-pick">
-                  <span>命令给哪个系统</span>
-                  <select data-field="helperPlatformPick">
-                    <option value="auto">自动识别</option>
-                    <option value="win">Windows</option>
-                    <option value="mac">macOS</option>
-                  </select>
-                </label>
-              </div>
-              <p class="dsu-balance-note">点「一键安装」＝让 Codex 在这台电脑上装好助手：缺 Node.js 会自动补，不需要管理员权限。命令按下面的系统选（现在按 <span data-field="helperPlatformLabel">Windows</span>）。Key 不用你管：助手会用 Codex 里已有的那把，面板不保存任何 Key。</p>
-            </section>
-            <details class="dsu-balance-help">
-              <summary>余额是怎么自动更新的？</summary>
-              <p class="dsu-balance-note">Codex 页面自己连不了网，余额由「本机助手」在本机查：装一次之后每 5 分钟更新一次，点「刷新余额」立刻补一次。Key 由助手自己找（环境变量 / <code>config.toml</code> / <code>~/.codex/auth.json</code>），面板不接触 Key。</p>
-            </details>
             <div class="dsu-balance-footer">
               <button type="button" class="dsu-text-button dsu-danger" data-action="balance-reset">清除余额记录</button>
             </div>
@@ -2992,10 +3071,27 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
       `#${SIDEBAR_BUTTON_ID} [data-field="sidebarBadge"]`
     );
     if (!badge) return;
-    const cost = state.records
-      .filter((record) => record.d === todayKey())
-      .reduce((sum, record) => sum + Number(record.cost || 0), 0);
-    badge.textContent = cost ? formatCost(cost) : "—";
+    const todayRecords = state.records.filter(
+      (record) => record.d === todayKey()
+    );
+    const cost = todayRecords.reduce(
+      (sum, record) => sum + Number(record.cost || 0),
+      0
+    );
+    const tokens = todayRecords.reduce(
+      (sum, record) =>
+        sum + (count(record.n) || count(record.i) + count(record.o)),
+      0
+    );
+    if (tokens || cost) {
+      badge.textContent = `${formatTokens(tokens)} · ${formatCost(cost)}`;
+      badge.title =
+        `今日 ${tokens.toLocaleString("zh-CN")} tokens · ` +
+        `${formatCost(cost)}（按官方费率估算）`;
+    } else {
+      badge.textContent = "—";
+      badge.removeAttribute("title");
+    }
   }
 
   function handlePanelAction(action) {
@@ -3163,6 +3259,7 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape") closePanel();
     });
+    window.addEventListener("pointerdown", handleGlobalPointerDown, true);
     window.addEventListener("resize", () => {
       if (!state.ui?.panel?.hidden) {
         clampPanelPosition();
@@ -3692,8 +3789,19 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
 
   function toggleBalanceSettings() {
     state.settings.balanceSettingsOpen = !state.settings.balanceSettingsOpen;
+    closePanel();
     scheduleSave();
     render();
+  }
+
+  function handleGlobalPointerDown(event) {
+    const panel = state.ui?.panel;
+    if (!panel || panel.hidden) return;
+    if (panel.contains(event.target)) return;
+    if (document.getElementById(SIDEBAR_BUTTON_ID)?.contains(event.target)) {
+      return;
+    }
+    closePanel();
   }
 
   /*
@@ -4560,11 +4668,14 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
        */
       ensureLauncher();
       const live = document.getElementById(PANEL_ID);
+      const body = state.ui?.body;
       if (
         live &&
         live.dataset.dsuVersion === VERSION &&
         state.ui?.panel === live &&
-        state.ui.body
+        body &&
+        body.isConnected &&
+        live.contains(body)
       ) {
         return;
       }
@@ -4592,14 +4703,19 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
      * 窗口切回前台时补一次渲染：后台期间助手是慢节奏、面板也不重画，
      * 回来那一下要立刻是最新的，别等下一次同步。
      */
-    document.addEventListener("visibilitychange", () => {
+    visibilityHandler = () => {
+      if (!ownsPanel()) {
+        retirePanel();
+        return;
+      }
       if (document.hidden) return;
       render();
       updateLauncherBadge();
       if (state.ui?.panel && !state.ui.panel.hidden && !state.settings.panelMinimized) {
         drawChart(chartBuckets(visibleRecords()));
       }
-    });
+    };
+    document.addEventListener("visibilitychange", visibilityHandler);
   }
 
   loadState();
