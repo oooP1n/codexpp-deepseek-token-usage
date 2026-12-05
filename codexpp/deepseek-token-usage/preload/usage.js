@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek Token Usage
 // @namespace    codex-plus-plus
-// @version      1.19.20
+// @version      1.19.21
 // @description  DeepSeek API Token 用量与费用统计面板，按官方费率计算，只在 Codex 运行时工作。
 // @match        app://-/*
 // @run-at       document-start
@@ -10,7 +10,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "1.19.20";
+  const VERSION = "1.19.21";
   const PANEL_API = "__deepseekUsagePanel";
   const STORAGE_KEY = "__deepseekUsagePanelV1";
   const MAGPIE_BALANCE_BACKEND_ID = "user:deepseek-token-usage";
@@ -310,20 +310,25 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
   function normalizeModel(model) {
     const name = String(model || "").toLowerCase().replace(/_/g, "-");
     if (!name) return state.settings.model || DEFAULT_MODEL;
-    if (
-      name.includes("pro") ||
-      name.includes("reasoner")
-    ) {
+    if (!isDeepSeekModelName(name)) return name;
+    if (name.includes("v4-pro") || name.includes("reasoner")) {
       return "deepseek-v4-pro";
     }
-    if (
-      name.includes("flash") ||
-      name.includes("vision") ||
-      name.includes("chat")
-    ) {
+    if (name.includes("flash") || name.includes("vision") || name.includes("chat")) {
       return "deepseek-flash";
     }
     return name;
+  }
+
+  function isDeepSeekModelName(model) {
+    const name = String(model || "").toLowerCase().replace(/_/g, "-");
+    if (!name) return false;
+    return (
+      name.startsWith("deepseek/") ||
+      name.startsWith("deepseek-") ||
+      name === "deepseek" ||
+      name.startsWith("deepseekai/")
+    );
   }
 
   function rateForModel(model, timestamp = Date.now()) {
@@ -525,6 +530,7 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
     return (
       record &&
       typeof record === "object" &&
+      isDeepSeekModelName(record.m) &&
       Number.isFinite(Number(record.t)) &&
       typeof record.d === "string" &&
       count(record.i) + count(record.o) > 0
@@ -643,6 +649,7 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
     id = "",
   }) {
     if (!usage) return false;
+    if (!isDeepSeekModelName(model)) return false;
     const normalized = coerceUsage(usage);
     if (!normalized) return false;
     const resolvedModel = normalizeModel(model);
@@ -1915,7 +1922,7 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
     if (value === undefined || value === null) return "";
     if (typeof value === "object") {
       const model = findModel(value);
-      if (model) {
+      if (model && isDeepSeekModelName(model)) {
         state.activeModel = normalizeModel(model);
         return state.activeModel;
       }
@@ -1924,10 +1931,11 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
     const quoted = text.match(/"model"\s*:\s*"([^"]+)"/i);
     const bare = text.match(/deepseek-[a-z0-9.-]+/i);
     const detected = quoted?.[1] || bare?.[0] || "";
-    if (detected) {
+    if (detected && isDeepSeekModelName(detected)) {
       state.activeModel = normalizeModel(detected);
+      return state.activeModel;
     }
-    return detected;
+    return "";
   }
 
   function findTurnId(value) {
@@ -2001,6 +2009,12 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
     if (typeof payload !== "object") return false;
 
     const detectedModel = findModel(payload);
+    if (
+      (source === "post-message" || source === "codex-message") &&
+      !detectedModel
+    ) {
+      return false;
+    }
     if (detectedModel) {
       state.activeModel = normalizeModel(detectedModel);
     }
