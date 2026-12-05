@@ -1,0 +1,23 @@
+{
+  "id": "deepseek-token-usage",
+  "name": "DeepSeek用量计算（Magpie代理）",
+  "version": "1.19.20",
+  "description": "DeepSeek Token 用量与费用统计面板，Mac 上通过本机 Magpie 代理读取账户余额；点击面板外部自动关闭。",
+  "engines": {
+    "codexpp": 1
+  },
+  "renderer": [],
+  "permissions": {
+    "routes": []
+  },
+  "backend": {
+    "script": "backend/main.mjs"
+  },
+  "preload": {
+    "scripts": [
+      "preload/usage.js"
+    ],
+    "reloadOnLaunch": true
+  },
+  "replaces": []
+}

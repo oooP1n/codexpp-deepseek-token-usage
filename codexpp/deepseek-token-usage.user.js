@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek Token Usage
 // @namespace    codex-plus-plus
-// @version      1.19.19
+// @version      1.19.20
 // @description  DeepSeek API Token 用量与费用统计面板，按官方费率计算，只在 Codex 运行时工作。
 // @match        app://-/*
 // @run-at       document-start
@@ -13,7 +13,7 @@
   const VERSION = "1.19.20";
   const PANEL_API = "__deepseekUsagePanel";
   const STORAGE_KEY = "__deepseekUsagePanelV1";
-  const MAGPIE_BALANCE_BACKEND_ID = "user:deepseek-magpie-balance-proxy";
+  const MAGPIE_BALANCE_BACKEND_ID = "user:deepseek-token-usage";
 const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
   const PANEL_ID = "deepseek-usage-panel";
   const STYLE_ID = "deepseek-usage-panel-style";
