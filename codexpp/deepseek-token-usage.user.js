@@ -10,7 +10,7 @@
 (() => {
   "use strict";
 
-  const VERSION = "1.19.19";
+  const VERSION = "1.19.20";
   const PANEL_API = "__deepseekUsagePanel";
   const STORAGE_KEY = "__deepseekUsagePanelV1";
   const MAGPIE_BALANCE_BACKEND_ID = "user:deepseek-magpie-balance-proxy";
@@ -2943,6 +2943,108 @@ const SIDEBAR_BUTTON_ID = "deepseek-usage-sidebar-button";
       .dsu-footer {
         display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between;
         padding: 14px 18px 18px; color: #64748b; font-size: 10px;
+      }
+      /* iOS 27 Liquid Glass：半透明材质、饱和折射、内高光与大圆角。 */
+      #${PANEL_ID} {
+        --dsu-glass-bg: rgba(18, 22, 30, 0.58);
+        --dsu-glass-raised: rgba(255, 255, 255, 0.07);
+        --dsu-glass-border: rgba(255, 255, 255, 0.16);
+        --dsu-glass-border-soft: rgba(255, 255, 255, 0.10);
+        --dsu-glass-shadow: 0 28px 90px rgba(0, 0, 0, 0.52), 0 2px 10px rgba(0, 0, 0, 0.24);
+        --dsu-glass-blur: blur(30px) saturate(185%);
+        color: #f5f7fb;
+        background:
+          radial-gradient(120% 90% at 8% 0%, rgba(56, 189, 248, 0.18), transparent 42%),
+          radial-gradient(100% 80% at 100% 8%, rgba(99, 102, 241, 0.16), transparent 45%),
+          linear-gradient(145deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02) 36%, rgba(255, 255, 255, 0.05)),
+          var(--dsu-glass-bg) !important;
+        border: 1px solid var(--dsu-glass-border) !important;
+        border-radius: 24px !important;
+        box-shadow: var(--dsu-glass-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.05) !important;
+        backdrop-filter: var(--dsu-glass-blur) !important;
+        -webkit-backdrop-filter: var(--dsu-glass-blur) !important;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif !important;
+      }
+      #${PANEL_ID} .dsu-header {
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03)) !important;
+        border-bottom: 1px solid var(--dsu-glass-border-soft) !important;
+        backdrop-filter: blur(22px) saturate(170%) !important;
+        -webkit-backdrop-filter: blur(22px) saturate(170%) !important;
+        border-radius: 24px 24px 0 0;
+      }
+      #${PANEL_ID} .dsu-logo {
+        background: linear-gradient(145deg, #0a84ff, #5e5ce6) !important;
+        border: 1px solid rgba(255, 255, 255, 0.28) !important;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 18px rgba(10, 132, 255, 0.35) !important;
+        border-radius: 12px !important;
+      }
+      #${PANEL_ID} .dsu-seg,
+      #${PANEL_ID} .dsu-date-input,
+      #${PANEL_ID} .dsu-month-input,
+      #${PANEL_ID} .dsu-model-label select,
+      #${PANEL_ID} .dsu-icon-button,
+      #${PANEL_ID} .dsu-text-button,
+      #${PANEL_ID} .dsu-balance-actions input,
+      #${PANEL_ID} .dsu-balance-settings input[type="text"],
+      #${PANEL_ID} .dsu-balance-settings input[type="password"],
+      #${PANEL_ID} .dsu-balance-settings select {
+        background: rgba(255, 255, 255, 0.08) !important;
+        border: 1px solid var(--dsu-glass-border-soft) !important;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+        backdrop-filter: blur(14px) saturate(160%) !important;
+        -webkit-backdrop-filter: blur(14px) saturate(160%) !important;
+        border-radius: 11px !important;
+        color: #f5f7fb !important;
+      }
+      #${PANEL_ID} .dsu-seg button[data-active="true"] {
+        background: linear-gradient(145deg, #0a84ff, #0071e3) !important;
+        border-radius: 9px !important;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 4px 14px rgba(10, 132, 255, 0.32) !important;
+      }
+      #${PANEL_ID} .dsu-card,
+      #${PANEL_ID} .dsu-balance-card,
+      #${PANEL_ID} .dsu-chart-card,
+      #${PANEL_ID} .dsu-table-card,
+      #${PANEL_ID} .dsu-balance-sync,
+      #${PANEL_ID} .dsu-balance-grid > div {
+        background:
+          linear-gradient(145deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.035)),
+          rgba(20, 26, 36, 0.42) !important;
+        border: 1px solid var(--dsu-glass-border-soft) !important;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 10px 30px rgba(0, 0, 0, 0.18) !important;
+        backdrop-filter: blur(18px) saturate(165%) !important;
+        -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+        border-radius: 18px !important;
+      }
+      #${PANEL_ID} .dsu-card { border-radius: 16px !important; }
+      #${PANEL_ID} .dsu-balance-grid > div { border-radius: 13px !important; }
+      #${PANEL_ID} .dsu-toolbar,
+      #${PANEL_ID} .dsu-balance-table,
+      #${PANEL_ID} .dsu-balance-help,
+      #${PANEL_ID} .dsu-balance-settings {
+        border-bottom-color: var(--dsu-glass-border-soft) !important;
+        border-top-color: var(--dsu-glass-border-soft) !important;
+      }
+      #${PANEL_ID} .dsu-balance-table th {
+        background: rgba(20, 26, 36, 0.60) !important;
+        backdrop-filter: blur(12px) !important;
+        -webkit-backdrop-filter: blur(12px) !important;
+      }
+      #${PANEL_ID} .dsu-chart-tooltip {
+        background: rgba(18, 22, 30, 0.72) !important;
+        border: 1px solid var(--dsu-glass-border) !important;
+        box-shadow: 0 14px 38px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+        backdrop-filter: blur(22px) saturate(170%) !important;
+        -webkit-backdrop-filter: blur(22px) saturate(170%) !important;
+        border-radius: 14px !important;
+      }
+      #${PANEL_ID} .dsu-body { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.24) transparent; }
+      #${PANEL_ID} .dsu-body::-webkit-scrollbar { width: 9px; height: 9px; }
+      #${PANEL_ID} .dsu-body::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.22);
+        border-radius: 999px;
+        border: 2px solid transparent;
+        background-clip: content-box;
       }
       @media (max-width: 760px) {
         .dsu-panel { top: 84px; right: 8px; width: calc(100vw - 16px); }
